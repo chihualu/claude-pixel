@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f0e4">
+  <title>雲隱仙府 · Claude Code 活動看板</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container top-inner">
+      <a class="brand" href="/" aria-label="雲隱仙府首頁">
+        <span class="brand-icon" aria-hidden="true">宗</span>
+        <span>雲隱仙府</span>
+      </a>
+      <nav aria-label="主要導覽">
+        <a href="#studio" class="nav-current">山門</a>
+        <a href="#work-items">工作項目</a>
+        <a href="#usage">模型用量</a>
+      </nav>
+      <div class="top-right"><span class="source" id="source"><span></span>載入資料</span></div>
+    </div>
+  </header>
+  <main class="container">
+    <section class="intro" id="studio" aria-labelledby="studio-title">
+      <div>
+        <p class="eyebrow"><span aria-hidden="true"></span> CLAUDE CODE</p>
+        <h1 id="studio-title">雲隱仙<span class="title-dot">府</span></h1>
+        <p class="subtitle">團隊活動與工單看板</p>
+      </div>
+      <div class="controls">
+        <label class="window-control"><span>時間範圍</span><select id="window">
+          <option value="15m">最近 15 分鐘</option><option value="1h" selected>最近 1 小時</option>
+          <option value="6h">最近 6 小時</option><option value="24h">最近 24 小時</option>
+        </select></label>
+        <button id="refresh" type="button" class="refresh" aria-label="立即更新" title="立即更新"><span aria-hidden="true">↻</span></button>
+      </div>
+    </section>
+    <div id="load-state" class="notice" role="status" hidden></div>
+    <section class="metrics" aria-label="活動摘要">
+      <article class="metric"><span class="metric-icon purple" aria-hidden="true">人</span><div><h2>活動成員</h2><strong id="metric-members">—</strong><p>有使用者識別碼的角色</p></div></article>
+      <article class="metric"><span class="metric-icon mint" aria-hidden="true">卷</span><div><h2>活躍工作階段</h2><strong id="metric-sessions">—</strong><p>有事件的工作階段</p></div></article>
+      <article class="metric"><span class="metric-icon peach" aria-hidden="true">訊</span><div><h2>模型回應</h2><strong id="metric-requests">—</strong><p>收到的 API 回應事件</p></div></article>
+      <article class="metric"><span class="metric-icon periwinkle" aria-hidden="true">量</span><div><h2>輸入與輸出</h2><strong id="metric-tokens">—</strong><p>Token 用量</p></div></article>
+    </section>
+    <div class="studio-grid">
+      <section class="panel studio-panel" aria-labelledby="floor-heading">
+        <header class="panel-head">
+          <div><h2 id="floor-heading">山門全景</h2><p>修行姿態由過去 15 分鐘的最近事件決定</p></div>
+          <div class="scene-controls">
+            <div class="legend" aria-label="角色活動圖例">
+              <span><i class="dot active"></i> 5 分鐘內</span>
+              <span><i class="dot recent"></i> 15 分鐘內</span>
+              <span><i class="dot idle"></i> 超過 15 分鐘</span>
+            </div>
+            <button id="office-motion" type="button" class="motion-control">暫停動作</button>
+          </div>
+        </header>
+        <div class="scene"><canvas id="office" width="1000" height="440" role="img" aria-label="山門裡的修士，角色動作與活動狀態列於下方">水墨山門</canvas></div>
+        <div class="roster" id="roster" aria-label="按成員篩選最新活動"></div>
+      </section>
+      <section class="panel activity-panel" aria-labelledby="activity-heading">
+        <header class="panel-head activity-head">
+          <div><h2 id="activity-heading">最新活動</h2><p id="activity-description">Claude Code 事件</p></div>
+          <select id="event-type" class="event-select" aria-label="篩選事件類型">
+            <option value="">全部事件</option><option value="user_prompt">互動</option>
+            <option value="api_request">模型回應</option><option value="tool_result">工具執行</option>
+            <option value="tool_decision">工具權限</option><option value="api_error">API 錯誤</option>
+          </select>
+        </header>
+        <ol class="activity-list" id="activity"><li class="empty">載入中…</li></ol>
+        <button id="more-events" class="more-events" type="button" hidden>顯示更多活動</button>
+      </section>
+    </div>
+    <div class="details-grid">
+      <section id="work-items" class="panel detail-panel" aria-labelledby="work-heading">
+        <header class="panel-head work-head">
+          <div><h2 id="work-heading">工作項目</h2><p>依事件附帶的工作項目編號統計</p></div>
+          <span id="coverage" class="coverage">—</span>
+        </header>
+        <div id="work-items-list" class="work-items-list"><p class="empty">載入中…</p></div>
+      </section>
+      <section id="usage" class="panel detail-panel" aria-labelledby="usage-heading">
+        <header class="panel-head"><div><h2 id="usage-heading">模型使用量</h2><p>依選取範圍的輸入與輸出 Token</p></div></header>
+        <div id="models" class="models"><p class="empty">載入中…</p></div>
+      </section>
+    </div>
+    <footer><span>雲隱仙府 · Claude Code 遙測</span><time id="sync">等候同步</time></footer>
+  </main>
+</body>
+</html>

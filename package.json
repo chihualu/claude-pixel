@@ -1,0 +1,13 @@
+{
+  "name": "claude-pixel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check telemetry.js && node --check public/app.js && node --check public/scene.js"
+  }
+}
