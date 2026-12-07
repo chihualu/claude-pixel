@@ -5,6 +5,8 @@ const HOUR = 60 * MINUTE;
 const EVENT_LIMIT = 5_000;
 const RECENT_LIMIT = 120;
 const LOKI_RESPONSE_LIMIT = 24 * 1024 * 1024;
+const LOKI_MAX_REQUESTS = 63;
+const NANOSECONDS_PER_MILLISECOND = 1_000_000n;
 
 export const WINDOWS = Object.freeze({
   '15m': { duration: 15 * MINUTE, bucket: MINUTE },
@@ -191,19 +193,19 @@ async function readLokiBody(response) {
   return JSON.parse(Buffer.concat(parts, size).toString('utf8'));
 }
 
-async function lokiEvents(config, from, to, key) {
+async function queryLokiRange(config, start, end, signal) {
   const url = new URL(config.endpoint);
   url.search = new URLSearchParams({
     query: config.query,
-    start: `${from}000000`,
-    end: `${to}000000`,
+    start: String(start),
+    end: String(end),
     direction: 'backward',
     limit: String(EVENT_LIMIT),
   });
   const response = await fetch(url, {
     headers: config.headers,
     redirect: 'error',
-    signal: AbortSignal.timeout(8_000),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
   });
   if (!response.ok) {
     await response.body?.cancel();
@@ -213,17 +215,17 @@ async function lokiEvents(config, from, to, key) {
   if (data.status !== 'success' || data.data?.resultType !== 'streams' || !Array.isArray(data.data.result)) {
     throw new Error('Unexpected Loki response');
   }
+  return data.data.result;
+}
 
-  const timedEvents = [];
-  let rows = 0;
-  for (const group of data.data.result) {
+function appendLokiEvents(timedEvents, groups, start, end, key) {
+  for (const group of groups) {
     const labels = ownRecord(group?.stream);
     for (const value of Array.isArray(group?.values) ? group.values : []) {
-      rows++;
       if (!Array.isArray(value) || !/^\d{16,20}$/.test(value[0])) continue;
       const nanoseconds = BigInt(value[0]);
-      const time = Number(nanoseconds / 1_000_000n);
-      if (time < from || time > to) continue;
+      if (nanoseconds < start || nanoseconds >= end) continue;
+      const time = Number(nanoseconds / NANOSECONDS_PER_MILLISECOND);
 
       // Loki can put structured metadata in stream labels or a categorized per-entry object.
       const categories = ownRecord(value[2]);
@@ -232,14 +234,40 @@ async function lokiEvents(config, from, to, key) {
       if (event) timedEvents.push({ nanoseconds, event });
     }
   }
+}
+
+async function lokiEvents(config, from, to, key) {
+  const ranges = [[BigInt(from) * NANOSECONDS_PER_MILLISECOND, BigInt(to) * NANOSECONDS_PER_MILLISECOND]];
+  const timedEvents = [];
+  const signal = AbortSignal.timeout(45_000);
+  let requests = 0;
+  let partial = false;
+
+  while (ranges.length) {
+    const [start, end] = ranges.pop();
+    const groups = await queryLokiRange(config, start, end, signal);
+    requests++;
+    const rows = groups.reduce((count, group) =>
+      count + (Array.isArray(group?.values) ? group.values.length : 0), 0);
+    const capped = rows >= EVENT_LIMIT;
+    const midpoint = start + (end - start) / 2n;
+    // A capped response may omit entries. Split into disjoint intervals, newest first,
+    // and leave enough requests to visit every interval already on the stack.
+    if (capped && midpoint > start && requests + ranges.length + 2 <= LOKI_MAX_REQUESTS) {
+      ranges.push([start, midpoint], [midpoint, end]);
+      continue;
+    }
+    partial ||= capped;
+    appendLokiEvents(timedEvents, groups, start, end, key);
+  }
 
   timedEvents.sort((a, b) => {
     if (a.nanoseconds === b.nanoseconds) return 0;
     return a.nanoseconds > b.nanoseconds ? -1 : 1;
   });
   return {
-    events: timedEvents.slice(0, EVENT_LIMIT).map(({ event }) => event),
-    partial: rows >= EVENT_LIMIT,
+    events: timedEvents.map(({ event }) => event),
+    partial,
   };
 }
 

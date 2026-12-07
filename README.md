@@ -17,6 +17,14 @@ npm start
 
 未設定 `LOKI_URL` 時，介面會標示「示範資料」，以 Claude Code 的事件名稱和欄位產生樣本。樣本中的人名、工作項目和數字均為虛構。
 
+在 Windows PowerShell 可從專案目錄啟動並連接 Loki。請輸入 Loki 主機的基礎網址。
+
+```powershell
+$env:HOST = '127.0.0.1'
+$env:LOKI_URL = Read-Host 'Loki 基礎網址'
+npm start
+```
+
 ## 讀取 Loki
 
 部署時先把看板放在公司既有的內部網路與使用者存取控制後方。伺服器使用唯讀權限查詢 Loki，前端經由同一服務取得篩選後的資料。應用程式目前依賴部署環境提供登入與授權。
@@ -30,7 +38,7 @@ npm start
 | `LOKI_USERNAME`、`LOKI_PASSWORD` | gateway 使用 Basic Auth 時由部署環境提供 |
 | `DASHBOARD_PSEUDONYM_KEY` | 伺服器端假名金鑰。正式環境可設定固定的高熵密鑰，讓 ID 跨重啟維持一致 |
 
-看板使用 `user.account_uuid` 或 `user.id` 產生假名。只有 `session.id` 的事件會顯示為工作階段角色。事件查詢最多取回 5,000 筆，達上限時頁面會標示。近期事件清單最多保留 120 筆。模型統計來自這些 API 回應事件的輸入與輸出 Token 欄位。
+看板使用 `user.account_uuid` 或 `user.id` 產生假名。只有 `session.id` 的事件會顯示為工作階段角色。每次 Loki 查詢最多取回 5,000 筆。達上限時看板會自動切分時間範圍，合併結果後再統計。若分段查詢仍未取齊資料，頁面會標示統計不完整。近期事件清單最多保留 120 筆。模型統計來自這些 API 回應事件的輸入與輸出 Token 欄位。
 
 ### 精準歸屬工作項目
 

@@ -205,7 +205,7 @@ function drawDashboard() {
   drawModels()
   setTime(byId('sync'), snapshot.generatedAt, '最後同步（台灣時間） ')
   showNotice(snapshot.partial
-    ? `此範圍至少有 ${number.format(snapshot.limit)} 筆事件。統計只包含這次查詢取回的事件，可縮短時間範圍查看。`
+    ? `此時間範圍的資料不完整。統計涵蓋已取得的 ${number.format(summary.events)} 筆事件，可縮短時間範圍再查詢。`
     : '')
 }
 
