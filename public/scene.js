@@ -1,10 +1,47 @@
 const width = 1000;
 const height = 440;
 
-const positions = [
-  [310, 316], [399, 321], [482, 307],
-  [563, 305], [653, 319], [744, 329],
+const hallSite = {
+  color: '#937548', badge: [567, 123], anchor: [567, 169],
+  slots: [[474, 312], [533, 318], [593, 316]],
+};
+const peakSites = [
+  {
+    color: '#4e7167', badge: [292, 203], anchor: [367, 244],
+    slots: [[309, 322], [360, 324], [409, 325]],
+  },
+  {
+    color: '#966250', badge: [799, 207], anchor: [735, 259],
+    slots: [[650, 324], [706, 332], [765, 332]],
+  },
+  isletSite([156, 124], [177, 239], '#687d91'),
+  isletSite([902, 119], [903, 226], '#8c7663'),
+  isletSite([335, 79], [365, 152], '#6c8572'),
+  isletSite([665, 59], [674, 139], '#987160'),
+  isletSite([124, 297], [134, 385], '#82734f'),
 ];
+const closeSlots = [[376, 347], [502, 345], [628, 347]];
+
+function isletSite(badge, islet, color) {
+  const [x, y] = islet;
+  return {
+    badge, islet, color, anchor: [x + 8, y - 43],
+    slots: [[x - 45, y - 1], [x, y - 2], [x + 44, y - 1]],
+  };
+}
+
+function mapSites(locations) {
+  let peakIndex = 0;
+  return locations.flatMap(({ id }) => {
+    if (!id) return [];
+    const site = id === 'hall' ? hallSite : peakSites[peakIndex++];
+    return site ? [{ id, ...site }] : [];
+  });
+}
+
+export function officeSites(locations = []) {
+  return mapSites(locations).map(({ id, badge: [x, y] }) => ({ id, x: x / width, y: y / height }));
+}
 
 const halos = {
   active: '#499a79',
@@ -341,6 +378,9 @@ function courtyard(context) {
   terrace(context, 552, 270, 170, 19);
   terrace(context, 552, 277, 184, 6);
   terrace(context, 552, 283, 187, 4);
+  terrace(context, 359, 329, 143, 12);
+  terrace(context, 532, 322, 174, 12);
+  terrace(context, 708, 339, 168, 15);
   hall(context, 568, 247, 144, 3);
   hall(context, 389, 280, 83, 2, '#a57660');
   hall(context, 713, 302, 82, 1, '#a17c60');
@@ -362,6 +402,71 @@ function courtyard(context) {
   waterfall(context, 743, 337, 42);
   inkCloud(context, 345, 375, 169, 23, 0.68);
   inkCloud(context, 678, 411, 209, 25, 0.7);
+}
+
+function drawIslet(context, x, y, color) {
+  context.save();
+  context.translate(x, y);
+  fill(context, [[-76, 0], [-41, -13], [7, -14], [47, -10], [76, 2], [57, 10],
+    [24, 29], [10, 40], [-19, 36], [-35, 23], [-53, 21]],
+  gradient(context, [0, -15, 0, 38], [[0, '#738378'], [1, '#3d5b4f']]));
+  fill(context, [[-76, 0], [-41, -13], [7, -14], [47, -10], [76, 2], [38, 8], [-34, 7]], '#929873');
+  stroke(context, [[-34, 7], [-25, 20], [-19, 36]], '#92a28a', 1);
+  stroke(context, [[38, 8], [26, 16], [24, 29]], '#7c8f7e', 1);
+  terrace(context, 0, 2, 122, 10);
+  hall(context, 8, -11, 58, 1, color);
+  pine(context, -52, -6, 0.53);
+  pine(context, 54, 1, 0.42);
+  inkCloud(context, 17, 41, 95, 13, 0.79);
+  context.restore();
+}
+
+function locationMarker(context, { badge: [x, y], anchor: [mx, my], color }) {
+  stroke(context, [[x, y + 7], [mx, my]], color, 1);
+  circle(context, mx, my, 3.2, '#f2e4c0');
+  circle(context, mx, my, 1.85, color);
+}
+
+function closeTerrace(context, color, isHall) {
+  peak(context, [[0, 418], [94, 388], [166, 344], [227, 348], [295, 319], [337, 322],
+    [400, 286], [479, 269], [524, 276], [593, 307], [670, 312], [732, 334], [800, 343],
+    [878, 389], [942, 402], [1000, 425]], [[0, '#939b75'], [0.46, '#76866e'], [1, '#436255']], 1944);
+  terrace(context, 501, 352, 419, 22);
+  terrace(context, 501, 329, 368, 12);
+  terrace(context, 501, 312, 310, 16);
+  path(context, [[502, 318], [510, 301], [505, 279]]);
+  hall(context, 505, 285, isHall ? 221 : 174, isHall ? 3 : 2, color);
+  hall(context, 276, 350, 75, 1, '#ad8464');
+  gate(context, 734, 352, 64);
+  pine(context, 342, 304, 1.31);
+  pine(context, 654, 320, 1.21);
+  pine(context, 828, 369, 0.96);
+  pine(context, 203, 361, 1.34);
+  pool(context, 716, 378, 54, 10, ['#bcc19c', '#92aa96']);
+  waterfall(context, 727, 385, 60);
+  inkCloud(context, 182, 407, 226, 34, 0.78);
+  inkCloud(context, 810, 432, 228, 30, 0.8);
+}
+
+function contestSigil(context, elapsed) {
+  context.save();
+  context.translate(458, 80);
+  const pulse = 1 + Math.sin(elapsed * 0.002) * 0.12;
+  context.scale(pulse, pulse);
+  circle(context, 0, 0, 36, gradient(context, [0, 0, 7, 0, 0, 36], [
+    [0, 'rgba(253,242,197,0.74)'], [1, 'rgba(244,224,163,0)'],
+  ], true));
+  outlineEllipse(context, 0, 0, 21, 21, 'rgba(130,105,67,0.58)', 1);
+  for (const [angle, color] of [[Math.PI / 4, '#527367'], [-Math.PI / 4, '#a2634d']]) {
+    context.save();
+    context.rotate(angle);
+    fill(context, [[-2.8, 7], [-2.4, -10], [0, -16], [2.4, -10], [2.8, 7]], '#f9f1d4');
+    stroke(context, [[0, -15], [0, 13]], color, 1.3);
+    stroke(context, [[-5, 7], [5, 7]], color, 1.6);
+    circle(context, 0, 13, 1.7, color);
+    context.restore();
+  }
+  context.restore();
 }
 
 function curveFill(context, color, paint) {
@@ -548,17 +653,18 @@ const effects = {
   },
 };
 
-function cultivator(context, x, y, member, index, elapsed) {
+function cultivator(context, x, y, member, index, elapsed, size) {
   const fallbackAction = member.status === 'active' ? 'scroll' : member.status === 'recent' ? 'meditate' : 'rest';
   const action = Object.hasOwn(poses, member.action) ? member.action : fallbackAction;
   const phase = elapsed * (action === 'sword' ? 0.0033 : 0.0019) + index * 1.06;
   const pose = poses[action](phase);
-  const outfit = robes[index];
+  const outfit = robes[index % robes.length];
   const accent = member.color || outfit.belt;
   const effect = effects[action];
 
   context.save();
   context.translate(x, y);
+  context.scale(size, size);
   context.lineCap = 'round';
   context.lineJoin = 'round';
   pool(context, 1, 0.7, pose.seated ? 23 : 17, 3.85, ['rgba(49,66,50,0.31)', 'rgba(39,54,44,0.21)']);
@@ -598,15 +704,25 @@ function paperGrain(context) {
   }
 }
 
-function renderLandscape(context) {
+function renderLandscape(context, sites, focusSite) {
   context.lineCap = 'round';
   context.lineJoin = 'round';
   paperSky(context);
   mountains(context);
   flyingBirds(context);
-  mountainCrags(context);
-  courtyard(context);
+  if (focusSite) {
+    closeTerrace(context, focusSite.color, focusSite.id === 'hall');
+  } else {
+    mountainCrags(context);
+    courtyard(context);
+    for (const site of sites) {
+      if (site.islet) drawIslet(context, ...site.islet, site.color);
+    }
+  }
   paperGrain(context);
+  if (!focusSite) {
+    for (const site of sites) locationMarker(context, site);
+  }
 }
 
 const scenes = new WeakMap();
@@ -622,14 +738,17 @@ function sceneFor(canvas) {
   const context = canvas.getContext('2d');
   if (!background || !context) return;
 
-  renderLandscape(background);
   const view = canvas.ownerDocument.defaultView;
   const state = {
     canvas,
     view,
     context,
     backdrop,
+    background,
+    backdropKey: null,
     members: [],
+    contest: false,
+    characterSize: 1,
     motion: !view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
     frame: null,
     elapsed: 0,
@@ -641,20 +760,22 @@ function sceneFor(canvas) {
 }
 
 function paintScene(scene) {
-  const { canvas, context, backdrop, members, elapsed } = scene;
+  const { canvas, context, backdrop, members, contest, elapsed, characterSize } = scene;
   context.save();
   context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   context.clearRect(0, 0, width, height);
   context.imageSmoothingEnabled = true;
   context.drawImage(backdrop, 0, 0);
-  positions.forEach(([x, y], index) => {
-    if (members[index]) cultivator(context, x, y, members[index], index, elapsed);
+  if (contest) contestSigil(context, elapsed);
+  members.forEach(({ member, position: [x, y] }, index) => {
+    cultivator(context, x, y, member, index, elapsed, characterSize);
   });
   context.restore();
 }
 
 function scheduleMotion(scene) {
-  if (!scene.motion || !scene.members.length || scene.frame !== null || !scene.view?.requestAnimationFrame) return;
+  if (!scene.motion || !(scene.members.length || scene.contest)
+      || scene.frame !== null || !scene.view?.requestAnimationFrame) return;
   scene.frame = scene.view.requestAnimationFrame(time => {
     scene.frame = null;
     if (!scene.canvas.isConnected) {
@@ -683,12 +804,35 @@ function stopMotion(scene) {
   scene.lastPaint = 0;
 }
 
-export function renderOffice(canvas, members = []) {
+export function renderOffice(canvas, members = [], { contest = false, locations = [], focus } = {}) {
   const scene = sceneFor(canvas);
   if (!scene) return;
-  scene.members = members.slice(0, positions.length);
+  const sites = mapSites(locations);
+  const focusIndex = focus ? locations.findIndex(({ id }) => id === focus) : -1;
+  const focusSite = focusIndex >= 0
+    ? sites.find(({ id }) => id === focus) ?? { id: focus, color: peakSites[focusIndex % peakSites.length].color }
+    : null;
+  const backdropKey = focusSite
+    ? `focus:${focus}:${focusSite.color}`
+    : sites.map(({ badge }) => badge.join(',')).join('|');
+  if (scene.backdropKey !== backdropKey) {
+    renderLandscape(scene.background, sites, focusSite);
+    scene.backdropKey = backdropKey;
+  }
+  const visibleSites = focusSite ? [{ id: focus, slots: closeSlots }] : sites;
+  const placements = new Map(visibleSites.map(({ id, slots }) => [id, { slots, count: 0 }]));
+  scene.members = [];
+  for (const member of members) {
+    const site = placements.get(member.zone);
+    const position = site?.slots[site.count];
+    if (!position) continue;
+    site.count++;
+    scene.members.push({ member, position });
+  }
+  scene.contest = Boolean(contest);
+  scene.characterSize = focusSite ? 1.55 : 1;
   paintScene(scene);
-  if (scene.members.length) scheduleMotion(scene);
+  if (scene.members.length || scene.contest) scheduleMotion(scene);
   else stopMotion(scene);
 }
 

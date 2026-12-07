@@ -7,6 +7,7 @@ const assets = new Map([
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/peaks.js', ['peaks.js', 'text/javascript; charset=utf-8']],
   ['/scene.js', ['scene.js', 'text/javascript; charset=utf-8']],
 ]);
 const publicDirectory = new URL('./public/', import.meta.url);

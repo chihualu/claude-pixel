@@ -17,7 +17,8 @@
       </a>
       <nav aria-label="主要導覽">
         <a href="#studio" class="nav-current">山門</a>
-        <a href="#work-items">工作項目</a>
+        <a href="#sessions">事務</a>
+        <a href="#contest">派系論劍</a>
         <a href="#usage">模型用量</a>
       </nav>
       <div class="top-right"><span class="source" id="source"><span></span>載入資料</span></div>
@@ -28,7 +29,7 @@
       <div>
         <p class="eyebrow"><span aria-hidden="true"></span> CLAUDE CODE</p>
         <h1 id="studio-title">雲隱仙<span class="title-dot">府</span></h1>
-        <p class="subtitle">團隊活動與工單看板</p>
+        <p class="subtitle">Claude Code 成員、事務與用量</p>
       </div>
       <div class="controls">
         <label class="window-control"><span>時間範圍</span><select id="window">
@@ -39,16 +40,17 @@
       </div>
     </section>
     <div id="load-state" class="notice" role="status" hidden></div>
+    <div id="overview">
     <section class="metrics" aria-label="活動摘要">
-      <article class="metric"><span class="metric-icon purple" aria-hidden="true">人</span><div><h2>活動成員</h2><strong id="metric-members">—</strong><p>有使用者識別碼的角色</p></div></article>
-      <article class="metric"><span class="metric-icon mint" aria-hidden="true">卷</span><div><h2>活躍工作階段</h2><strong id="metric-sessions">—</strong><p>有事件的工作階段</p></div></article>
-      <article class="metric"><span class="metric-icon peach" aria-hidden="true">訊</span><div><h2>模型回應</h2><strong id="metric-requests">—</strong><p>收到的 API 回應事件</p></div></article>
-      <article class="metric"><span class="metric-icon periwinkle" aria-hidden="true">量</span><div><h2>輸入與輸出</h2><strong id="metric-tokens">—</strong><p>Token 用量</p></div></article>
+      <article class="metric"><span class="metric-icon purple" aria-hidden="true">人</span><div><h2>山門角色</h2><strong id="metric-members">—</strong><p id="metric-member-detail">最近 15 分鐘有活動</p></div></article>
+      <article class="metric"><span class="metric-icon mint" aria-hidden="true">卷</span><div><h2>事務</h2><strong id="metric-sessions">—</strong><p>有活動的工作階段</p></div></article>
+      <article class="metric"><span class="metric-icon peach" aria-hidden="true">訊</span><div><h2>API 請求</h2><strong id="metric-requests">—</strong><p id="metric-errors">API 錯誤</p></div></article>
+      <article class="metric"><span class="metric-icon periwinkle" aria-hidden="true">量</span><div><h2>Token 用量</h2><strong id="metric-tokens">—</strong><p>輸入與輸出合計</p></div></article>
     </section>
     <div class="studio-grid">
       <section class="panel studio-panel" aria-labelledby="floor-heading">
         <header class="panel-head">
-          <div><h2 id="floor-heading">山門全景</h2><p>修行姿態由過去 15 分鐘的最近事件決定</p></div>
+          <div><h2 id="floor-heading">山門全景</h2><p>點選地點查看峰內明細</p></div>
           <div class="scene-controls">
             <div class="legend" aria-label="角色活動圖例">
               <span><i class="dot active"></i> 5 分鐘內</span>
@@ -56,37 +58,121 @@
               <span><i class="dot idle"></i> 超過 15 分鐘</span>
             </div>
             <button id="office-motion" type="button" class="motion-control">暫停動作</button>
+            <button id="open-planner" type="button" class="peak-action" aria-controls="peak-planner" aria-expanded="false" disabled>配置山峰</button>
           </div>
         </header>
-        <div class="scene"><canvas id="office" width="1000" height="440" role="img" aria-label="山門裡的修士，角色動作與活動狀態列於下方">水墨山門</canvas></div>
+        <div class="scene">
+          <canvas id="office" width="1000" height="440" role="img" aria-label="水墨山門與各峰修士">水墨山門</canvas>
+          <div class="map-sites" id="map-sites" role="navigation" aria-label="山門地圖"></div>
+        </div>
+        <div class="zone-grid peak-grid" id="peak-grid" aria-label="山門各地點"></div>
+        <section class="peak-planner" id="peak-planner" aria-labelledby="planner-heading" hidden>
+          <header class="planner-head">
+            <div><h3 id="planner-heading">山峰與成員配置</h3><p>配置儲存在這個瀏覽器。未分配的成員留在主殿。</p></div>
+            <button class="peak-action" id="close-planner" type="button">完成</button>
+          </header>
+          <div class="planner-layout">
+            <div>
+              <h4>地點</h4>
+              <form class="peak-form" id="peak-create">
+                <input name="name" type="text" placeholder="例如丹霞峰" aria-label="新山峰名稱" maxlength="28" required>
+                <button class="peak-action" type="submit">新增山峰</button>
+              </form>
+              <div class="peak-edit-list" id="peak-edit-list"></div>
+            </div>
+            <div>
+              <h4>成員配置</h4>
+              <div class="assignment-list" id="assignment-list"></div>
+            </div>
+          </div>
+          <p class="planner-status" id="planner-status" role="status"></p>
+        </section>
+        <div class="roster-heading">
+          <strong id="roster-count">角色名冊</strong>
+          <label class="faction-control" for="faction-filter">派系<select id="faction-filter" class="faction-select"><option value="*">所有派系</option></select></label>
+        </div>
         <div class="roster" id="roster" aria-label="按成員篩選最新活動"></div>
       </section>
       <section class="panel activity-panel" aria-labelledby="activity-heading">
         <header class="panel-head activity-head">
           <div><h2 id="activity-heading">最新活動</h2><p id="activity-description">Claude Code 事件</p></div>
-          <select id="event-type" class="event-select" aria-label="篩選事件類型">
-            <option value="">全部事件</option><option value="user_prompt">互動</option>
-            <option value="api_request">模型回應</option><option value="tool_result">工具執行</option>
-            <option value="tool_decision">工具權限</option><option value="api_error">API 錯誤</option>
-          </select>
+          <select id="event-type" class="event-select" aria-label="篩選事件類型"><option value="">全部事件</option></select>
         </header>
         <ol class="activity-list" id="activity"><li class="empty">載入中…</li></ol>
         <button id="more-events" class="more-events" type="button" hidden>顯示更多活動</button>
       </section>
     </div>
     <div class="details-grid">
-      <section id="work-items" class="panel detail-panel" aria-labelledby="work-heading">
+      <section id="sessions" class="panel detail-panel" aria-labelledby="session-heading">
         <header class="panel-head work-head">
-          <div><h2 id="work-heading">工作項目</h2><p>依事件附帶的工作項目編號統計</p></div>
-          <span id="coverage" class="coverage">—</span>
+          <div><h2 id="session-heading">事務卷宗</h2><p>每個 Session 為一件事務，點選可展開近期活動</p></div>
+          <span id="session-count" class="coverage">—</span>
         </header>
-        <div id="work-items-list" class="work-items-list"><p class="empty">載入中…</p></div>
+        <div id="sessions-list" class="work-items-list"><p class="empty">載入中…</p></div>
+        <button id="more-sessions" class="more-events" type="button" hidden>顯示更多事務</button>
+        <div id="session-detail" class="session-detail" hidden></div>
       </section>
       <section id="usage" class="panel detail-panel" aria-labelledby="usage-heading">
         <header class="panel-head"><div><h2 id="usage-heading">模型使用量</h2><p>依選取範圍的輸入與輸出 Token</p></div></header>
+        <p class="fable-label" id="fable-usage" hidden></p>
         <div id="models" class="models"><p class="empty">載入中…</p></div>
       </section>
     </div>
+    <section id="contest" class="panel contest-panel" aria-labelledby="contest-heading">
+      <header class="panel-head"><div><h2 id="contest-heading">派系論劍</h2><p>以輸入與輸出 Token 合計比較各派用量</p></div></header>
+      <div class="contest-content">
+        <div class="contest-state" id="contest-state"><strong>載入派系</strong></div>
+        <ol class="contest-list" id="contest-list"></ol>
+      </div>
+    </section>
+    <div class="intelligence-grid">
+      <section class="panel detail-panel" aria-labelledby="signals-heading">
+        <header class="panel-head"><div><h2 id="signals-heading">事件分布</h2><p>點選類型可篩選最新活動</p></div></header>
+        <ul class="intel-list" id="event-counts"></ul>
+      </section>
+      <section class="panel detail-panel" aria-labelledby="tools-heading">
+        <header class="panel-head"><div><h2 id="tools-heading">工具與模型效能</h2><p>工具結果、模型延遲與快取用量</p></div></header>
+        <ul class="intel-list" id="telemetry-stats"></ul>
+      </section>
+    </div>
+    </div>
+    <section id="peak-view" aria-labelledby="peak-heading" hidden>
+      <div class="peak-breadcrumb"><a href="#studio">← 返回山門</a><span id="peak-breadcrumb-name"></span></div>
+      <header class="peak-intro">
+        <div><h2 id="peak-heading" tabindex="-1"></h2><p id="peak-description"></p></div>
+        <div class="scene-controls">
+          <button id="peak-motion" type="button" class="motion-control">暫停動作</button>
+          <button id="edit-from-peak" type="button" class="peak-action" disabled>配置成員</button>
+        </div>
+      </header>
+      <div class="metrics" aria-label="地點摘要">
+        <article class="metric peak-stat"><span class="metric-icon purple" aria-hidden="true">人</span><div><h3>配置成員</h3><strong id="peak-members-total">—</strong><p id="peak-members-active">最近 15 分鐘有活動</p></div></article>
+        <article class="metric peak-stat"><span class="metric-icon mint" aria-hidden="true">卷</span><div><h3>事務</h3><strong id="peak-sessions-total">—</strong><p>所選時段有事件</p></div></article>
+        <article class="metric peak-stat"><span class="metric-icon peach" aria-hidden="true">術</span><div><h3>工具執行</h3><strong id="peak-tools-total">—</strong><p id="peak-api-total">API 請求</p></div></article>
+        <article class="metric peak-stat"><span class="metric-icon periwinkle" aria-hidden="true">量</span><div><h3>Token 用量</h3><strong id="peak-tokens-total">—</strong><p>輸入與輸出合計</p></div></article>
+      </div>
+      <div class="peak-content">
+        <section class="panel" aria-labelledby="peak-members-heading">
+          <header class="panel-head"><div><h3 id="peak-members-heading">地點名冊</h3><p>已配置的成員與最近動向</p></div></header>
+          <div class="scene"><canvas id="peak-office" width="1000" height="440" role="img" aria-label="所選地點的水墨近景">峰內近景</canvas></div>
+          <ul class="peak-members" id="peak-member-list"></ul>
+        </section>
+        <section class="panel" aria-labelledby="peak-events-heading">
+          <header class="panel-head"><div><h3 id="peak-events-heading">峰內活動</h3><p>此地點成員最近的遙測事件</p></div></header>
+          <ol class="activity-list peak-events" id="peak-event-list"></ol>
+        </section>
+      </div>
+      <div class="peak-content">
+        <section class="panel detail-panel" aria-labelledby="peak-sessions-heading">
+          <header class="panel-head"><div><h3 id="peak-sessions-heading">事務卷宗</h3><p>點開事務可查看近期活動</p></div></header>
+          <div class="peak-sessions" id="peak-session-list"></div>
+        </section>
+        <section class="panel detail-panel" aria-labelledby="peak-models-heading">
+          <header class="panel-head"><div><h3 id="peak-models-heading">模型用量</h3><p>依此地點成員的 Token 統計</p></div></header>
+          <div class="models peak-models" id="peak-model-list"></div>
+        </section>
+      </div>
+    </section>
     <footer><span>雲隱仙府 · Claude Code 遙測</span><time id="sync">等候同步</time></footer>
   </main>
 </body>

@@ -4,6 +4,10 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const EVENT_LIMIT = 5_000;
 const RECENT_LIMIT = 120;
+const MEMBER_RECENT_LIMIT = 12;
+const MEMBER_SESSION_LIMIT = 5;
+const SESSION_LIMIT = 100;
+const SESSION_RECENT_LIMIT = 5;
 const LOKI_RESPONSE_LIMIT = 24 * 1024 * 1024;
 const LOKI_MAX_REQUESTS = 63;
 const NANOSECONDS_PER_MILLISECOND = 1_000_000n;
@@ -15,13 +19,19 @@ export const WINDOWS = Object.freeze({
   '24h': { duration: 24 * HOUR, bucket: HOUR },
 });
 
-const eventTypes = ['user_prompt', 'api_request', 'api_error', 'tool_result', 'tool_decision'];
+const eventTypes = [
+  'user_prompt', 'api_request', 'api_error', 'tool_result', 'tool_decision',
+  'assistant_response', 'compaction', 'subagent_completed', 'skill_activated', 'mcp_server_connection',
+];
 const eventTypeSet = new Set(eventTypes);
 const metadataFields = [
-  'event_name', 'session_id', 'user_account_uuid', 'user_id', 'model', 'tool_name',
-  'success', 'duration_ms', 'cost_usd', 'input_tokens', 'output_tokens',
+  'event_name', 'session_id', 'user_account_uuid', 'user_id', 'user_email', 'model', 'tool_name',
+  'success', 'status_code', 'duration_ms', 'ttft_ms', 'prompt_length', 'decision',
+  'cost_usd', 'input_tokens', 'output_tokens',
   'cache_read_tokens', 'cache_creation_tokens', 'work_item_id',
 ];
+const toolDecisions = new Set(['accept', 'reject', 'allow', 'deny']);
+const tokenFields = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheCreationTokens'];
 const knownTools = new Set([
   'Agent', 'AskUserQuestion', 'Bash', 'Edit', 'EnterPlanMode', 'ExitPlanMode',
   'Glob', 'Grep', 'LSP', 'MultiEdit', 'NotebookEdit', 'Read', 'Skill', 'Task',
@@ -49,7 +59,7 @@ function pseudonym(key, namespace, raw) {
 
 function safeModel(value) {
   if (typeof value !== 'string' || value.length > 55) return undefined;
-  const officialName = /^(?:claude-(?:opus|sonnet|haiku)-(?:\d{1,2}-){0,2}\d{1,2}|claude-(?:\d{1,2}-){1,3}(?:opus|sonnet|haiku))(?:-\d{8})?$/;
+  const officialName = /^(?:claude-(?:opus|sonnet|haiku|fable)-(?:\d{1,2}-){0,2}\d{1,2}|claude-(?:\d{1,2}-){1,3}(?:opus|sonnet|haiku|fable))(?:-\d{8})?$/;
   return officialName.test(value) ? value : undefined;
 }
 
@@ -59,6 +69,18 @@ function safeTool(value) {
   return value.startsWith('mcp__') ? 'MCP' : 'Other';
 }
 
+function emailProfile(value) {
+  if (typeof value !== 'string' || value.length > 254) return undefined;
+  const match = /^([a-zA-Z0-9_+-]+(?:\.[a-zA-Z0-9_+-]+)*)@([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)$/.exec(value.trim());
+  if (!match || match[1].length > 64) return undefined;
+
+  const [, displayName, domain] = match;
+  if (!domain.split('.').every((label) => /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(label))) {
+    return undefined;
+  }
+  return { displayName, domain: domain.toLowerCase() };
+}
+
 function normalizeEvent(time, meta, key, demoMember) {
   const type = typeof meta.event_name === 'string'
     ? meta.event_name.replace(/^claude_code\./, '')
@@ -66,8 +88,10 @@ function normalizeEvent(time, meta, key, demoMember) {
   if (!eventTypeSet.has(type)) return undefined;
 
   const session = pseudonym(key, 'session', meta.session_id);
+  const memberProfile = emailProfile(meta.user_email);
   const member = demoMember || pseudonym(key, 'member', meta.user_account_uuid)
     || pseudonym(key, 'member', meta.user_id)
+    || (memberProfile && pseudonym(key, 'email-member', `${memberProfile.displayName}@${memberProfile.domain}`))
     || pseudonym(key, 'session-member', meta.session_id);
   const workItemId = typeof meta.work_item_id === 'string'
     && /^[A-Z][A-Z0-9]{0,23}-[0-9]{1,12}$/.test(meta.work_item_id)
@@ -76,17 +100,24 @@ function normalizeEvent(time, meta, key, demoMember) {
   const success = meta.success === 'true' || meta.success === true
     ? true
     : meta.success === 'false' || meta.success === false ? false : undefined;
+  const status = finiteNumber(meta.status_code, 599);
+  const promptLength = finiteNumber(meta.prompt_length, 100_000_000);
 
   return {
     time,
     type,
     session,
     member,
+    memberProfile,
     workItemId,
     model: safeModel(meta.model),
     tool: safeTool(meta.tool_name),
     success,
+    statusCode: Number.isInteger(status) && status >= 100 ? status : undefined,
     durationMs: finiteNumber(meta.duration_ms, 24 * HOUR),
+    ttftMs: finiteNumber(meta.ttft_ms, 24 * HOUR),
+    promptLength: Number.isInteger(promptLength) ? promptLength : undefined,
+    decision: toolDecisions.has(meta.decision) ? meta.decision : undefined,
     costUsd: finiteNumber(meta.cost_usd, 10_000),
     inputTokens: finiteNumber(meta.input_tokens, 100_000_000),
     outputTokens: finiteNumber(meta.output_tokens, 100_000_000),
@@ -97,10 +128,14 @@ function normalizeEvent(time, meta, key, demoMember) {
 
 function demoEvents(from, to, key) {
   const members = ['alice', 'bob', 'charlie', 'dana', 'erin', 'frank'];
+  const domains = ['mountain.example', 'river.example', 'forest.example'];
   const tickets = ['ENG-241', 'ENG-257', 'DX-108', 'OPS-52', 'WEB-305', 'WEB-321'];
-  const models = ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5'];
+  const models = ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5', 'claude-fable-5'];
   const tools = ['Read', 'Bash', 'Edit', 'Grep', 'Write', 'Glob', 'Agent'];
-  const cycle = ['user_prompt', 'api_request', 'tool_decision', 'tool_result', 'api_request', 'tool_result'];
+  const cycle = [
+    'user_prompt', 'api_request', 'assistant_response', 'tool_decision', 'tool_result', 'api_request',
+    'skill_activated', 'tool_result', 'mcp_server_connection', 'compaction', 'subagent_completed',
+  ];
   const interval = 24_000;
   const events = [];
 
@@ -113,19 +148,22 @@ function demoEvents(from, to, key) {
     const phase = step % cycle.length;
     const workflow = Math.floor(step / cycle.length);
     const sample = (Math.imul(tick, 2654435761) >>> 0) % 1000;
-    const type = phase === 4 && sample % 17 === 0 ? 'api_error' : cycle[phase];
+    const type = phase === 5 && sample % 17 === 0 ? 'api_error' : cycle[phase];
     const meta = {
       event_name: `claude_code.${type}`,
       session_id: `${member}-${Math.floor(workflow / 3)}`,
       user_account_uuid: `demo-${member}`,
+      user_email: `${member}@${domains[memberIndex % domains.length]}`,
       work_item_id: tick % 13 ? tickets[(memberIndex + Math.floor(workflow / 12)) % tickets.length] : '',
     };
 
     if (type === 'api_request' || type === 'api_error') {
-      meta.model = models[sample < 720 ? 0 : sample < 920 ? 1 : 2];
+      meta.model = models[sample < 650 ? 0 : sample < 850 ? 1 : sample < 930 ? 2 : 3];
       meta.duration_ms = 460 + sample * 5;
+      meta.status_code = type === 'api_error' ? 429 : 200;
     }
     if (type === 'api_request') {
+      meta.ttft_ms = 140 + sample * 2;
       meta.input_tokens = 500 + sample * 9;
       meta.output_tokens = 64 + sample;
       meta.cache_read_tokens = sample * 28;
@@ -133,12 +171,14 @@ function demoEvents(from, to, key) {
       meta.cost_usd = (meta.input_tokens * 3 + meta.output_tokens * 15) / 1_000_000;
     }
     if (type === 'tool_result' || type === 'tool_decision') {
-      meta.tool_name = tools[(workflow + memberIndex * 2 + (phase === 5 ? 1 : 0)) % tools.length];
+      meta.tool_name = tools[(workflow + memberIndex * 2 + (phase === 7 ? 1 : 0)) % tools.length];
     }
     if (type === 'tool_result') {
       meta.duration_ms = 50 + sample * 3;
       meta.success = tick % 31 !== 0;
     }
+    if (type === 'tool_decision') meta.decision = sample % 19 ? 'accept' : 'reject';
+    if (type === 'user_prompt') meta.prompt_length = 80 + sample * 4;
 
     events.push(normalizeEvent(time, meta, key, member));
   }
@@ -294,17 +334,138 @@ function roundCost(value) {
   return Number(value.toFixed(6));
 }
 
+function emptyTokenUsage() {
+  return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 };
+}
+
+function addTokenUsage(total, event) {
+  for (const field of tokenFields) total[field] += event[field] ?? 0;
+}
+
+function recentEvent({ time, memberProfile, ...event }) {
+  return { ...event, time: new Date(time).toISOString() };
+}
+
+function isIdentifiedMember(id) {
+  return id && !id.startsWith('session-member-');
+}
+
+function recordModel(models, event) {
+  const name = event.model ?? 'Unknown';
+  const model = getOrCreate(models, name, { name, requests: 0, inputTokens: 0, outputTokens: 0 });
+  model.requests++;
+  model.inputTokens += event.inputTokens ?? 0;
+  model.outputTokens += event.outputTokens ?? 0;
+  return model;
+}
+
+function recordMember(members, event, time) {
+  let member = members.get(event.member);
+  if (!member) {
+    member = {
+      id: event.member, displayName: '', domain: '', lastSeen: time, lastEventType: event.type,
+      events: 0, inputTokens: 0, outputTokens: 0,
+      apiRequests: 0, apiErrors: 0, toolResults: 0, recent: [], models: new Map(),
+    };
+    members.set(event.member, member);
+  }
+  member.events++;
+  if (!member.domain && event.memberProfile) {
+    member.displayName = event.memberProfile.displayName;
+    member.domain = event.memberProfile.domain;
+  }
+  if (member.recent.length < MEMBER_RECENT_LIMIT) member.recent.push(recentEvent(event));
+  if (event.type === 'api_request') {
+    member.apiRequests++;
+    member.inputTokens += event.inputTokens ?? 0;
+    member.outputTokens += event.outputTokens ?? 0;
+    recordModel(member.models, event);
+  }
+  if (event.type === 'api_error') member.apiErrors++;
+  if (event.type === 'tool_result') member.toolResults++;
+}
+
+function indexSessions(events) {
+  const owners = new Map();
+  for (const { session, member } of events) {
+    if (!session) continue;
+    // Events are newest first. Only an identified member supersedes a fallback owner.
+    const owner = owners.get(session);
+    if (!owner || (!isIdentifiedMember(owner) && isIdentifiedMember(member))) owners.set(session, member);
+  }
+
+  const members = new Map();
+  const details = new Map();
+  for (const [session, member] of owners) {
+    // The first 100 detail slots are the global list, with other member details appended.
+    if (details.size < SESSION_LIMIT) details.set(session, undefined);
+    if (!member) continue;
+    let membership = members.get(member);
+    if (!membership) {
+      membership = { count: 0, recentIds: [] };
+      members.set(member, membership);
+    }
+    membership.count++;
+    if (membership.recentIds.length < MEMBER_SESSION_LIMIT) {
+      membership.recentIds.push(session);
+      details.set(session, undefined);
+    }
+  }
+  return { owners, members, details };
+}
+
+function recordSession(sessions, event, time) {
+  if (!sessions.has(event.session)) return;
+  let session = sessions.get(event.session);
+  if (!session) {
+    session = {
+      id: event.session, startedAt: time, lastSeen: time, lastEventType: event.type,
+      events: 0, apiRequests: 0, apiErrors: 0, toolResults: 0, ...emptyTokenUsage(), costUsd: 0, recent: [],
+    };
+    sessions.set(event.session, session);
+  }
+  session.events++;
+  session.startedAt = time;
+  if (session.recent.length < SESSION_RECENT_LIMIT) session.recent.push(recentEvent(event));
+  if (event.type === 'api_request') {
+    session.apiRequests++;
+    session.costUsd += event.costUsd ?? 0;
+    addTokenUsage(session, event);
+  }
+  if (event.type === 'api_error') session.apiErrors++;
+  if (event.type === 'tool_result') session.toolResults++;
+}
+
+function aggregateFactions(events, members) {
+  const factions = new Map();
+  for (const event of events) {
+    const domain = members.get(event.member)?.domain ?? '';
+    let faction = factions.get(domain);
+    if (!faction) {
+      faction = { domain, members: new Set(), sessions: new Set(), events: 0, ...emptyTokenUsage() };
+      factions.set(domain, faction);
+    }
+    if (isIdentifiedMember(event.member)) faction.members.add(event.member);
+    if (event.session) faction.sessions.add(event.session);
+    faction.events++;
+    if (event.type === 'api_request') addTokenUsage(faction, event);
+  }
+  return sortByCount(factions, 'events').map(({ members, sessions, ...faction }) => ({
+    ...faction, members: members.size, sessions: sessions.size,
+  }));
+}
+
 function aggregateEvents(events, from, to, bucket) {
   const summary = {
     sessions: 0, members: 0, events: events.length, unassignedEvents: 0,
     prompts: 0, apiRequests: 0, apiErrors: 0, toolResults: 0,
-    costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0,
+    costUsd: 0, ...emptyTokenUsage(),
   };
   const timeline = Array.from({ length: Math.ceil((to - from) / bucket) }, (_, index) => ({
     time: new Date(from + index * bucket).toISOString(),
     prompts: 0, apiRequests: 0, apiErrors: 0, toolResults: 0,
   }));
-  const sessions = new Set();
+  const { owners: sessionOwners, members: memberSessions, details: sessions } = indexSessions(events);
   const members = new Map();
   const workItems = new Map();
   const models = new Map();
@@ -312,20 +473,15 @@ function aggregateEvents(events, from, to, bucket) {
   const activity = {
     user_prompt: 'prompts', api_request: 'apiRequests', api_error: 'apiErrors', tool_result: 'toolResults',
   };
+  const eventCounts = Object.fromEntries(eventTypes.map((type) => [type, 0]));
+  let totalDurationMs = 0;
+  let measuredApiRequests = 0;
 
   for (const event of events) {
     const time = new Date(event.time).toISOString();
-    if (event.session) sessions.add(event.session);
-    if (event.member) {
-      const member = getOrCreate(members, event.member, {
-        id: event.member, lastSeen: time, lastEventType: event.type, events: 0,
-      });
-      member.events++;
-      if (time > member.lastSeen) {
-        member.lastSeen = time;
-        member.lastEventType = event.type;
-      }
-    }
+    eventCounts[event.type]++;
+    if (event.session) recordSession(sessions, event, time);
+    if (event.member) recordMember(members, event, time);
     if (event.workItemId) {
       const item = getOrCreate(workItems, event.workItemId, {
         id: event.workItemId, events: 0, apiRequests: 0, apiErrors: 0,
@@ -350,16 +506,15 @@ function aggregateEvents(events, from, to, bucket) {
     }
 
     if (event.type === 'api_request') {
-      const name = event.model ?? 'Unknown';
-      const model = getOrCreate(models, name, { name, requests: 0, costUsd: 0, inputTokens: 0, outputTokens: 0 });
-      model.requests++;
-      for (const field of ['costUsd', 'inputTokens', 'outputTokens']) {
-        const amount = event[field] ?? 0;
-        model[field] += amount;
-        summary[field] += amount;
+      const model = recordModel(models, event);
+      const cost = event.costUsd ?? 0;
+      model.costUsd = (model.costUsd ?? 0) + cost;
+      summary.costUsd += cost;
+      addTokenUsage(summary, event);
+      if (event.durationMs !== undefined) {
+        totalDurationMs += event.durationMs;
+        measuredApiRequests++;
       }
-      summary.cacheReadTokens += event.cacheReadTokens ?? 0;
-      summary.cacheCreationTokens += event.cacheCreationTokens ?? 0;
     }
     if (event.type === 'tool_result') {
       const name = event.tool ?? 'Unknown';
@@ -369,17 +524,33 @@ function aggregateEvents(events, from, to, bucket) {
     }
   }
 
-  summary.sessions = sessions.size;
-  summary.members = [...members.keys()].filter((id) => !id.startsWith('session-member-')).length;
+  summary.sessions = sessionOwners.size;
+  summary.members = [...members.keys()].filter(isIdentifiedMember).length;
   summary.costUsd = roundCost(summary.costUsd);
+  if (measuredApiRequests) summary.avgDurationMs = Math.round(totalDurationMs / measuredApiRequests);
   for (const model of models.values()) model.costUsd = roundCost(model.costUsd);
+  for (const session of sessions.values()) {
+    session.member = sessionOwners.get(session.id);
+    session.costUsd = roundCost(session.costUsd);
+  }
 
   return {
     summary,
     timeline,
+    eventCounts,
     models: sortByCount(models, 'requests'),
     tools: sortByCount(tools, 'uses'),
-    members: sortByCount(members, 'events'),
+    members: sortByCount(members, 'events').map((member) => {
+      const membership = memberSessions.get(member.id);
+      return {
+        ...member,
+        sessions: membership?.count ?? 0,
+        recentSessions: membership?.recentIds.map((id) => sessions.get(id)) ?? [],
+        models: sortByCount(member.models, 'requests'),
+      };
+    }),
+    factions: aggregateFactions(events, members),
+    sessions: [...sessions.values()].slice(0, SESSION_LIMIT),
     workItems: sortByCount(workItems, 'events'),
   };
 }
@@ -389,11 +560,9 @@ export async function buildDashboard(source, window) {
   const { duration, bucket } = WINDOWS[window];
   const from = to - duration;
   const { events, partial } = await source.collect(from, to);
+  events.sort((a, b) => b.time - a.time);
   const aggregated = aggregateEvents(events, from, to, bucket);
-  const recent = events
-    .sort((a, b) => b.time - a.time)
-    .slice(0, RECENT_LIMIT)
-    .map((event) => ({ ...event, time: new Date(event.time).toISOString() }));
+  const recent = events.slice(0, RECENT_LIMIT).map(recentEvent);
 
   return {
     mode: source.mode,

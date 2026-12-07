@@ -9,6 +9,6 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "check": "node --check server.js && node --check telemetry.js && node --check public/app.js && node --check public/scene.js"
+    "check": "node --check server.js && node --check telemetry.js && node --check public/app.js && node --check public/peaks.js && node --check public/scene.js"
   }
 }
